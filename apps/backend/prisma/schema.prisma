@@ -1,0 +1,880 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum TransactionStatus {
+  HOLD
+  COMPLETED
+  VOID
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  QRIS
+  TRANSFER
+  E_WALLET
+}
+
+enum StockMovementType {
+  IN
+  OUT
+  TRANSFER
+  OPNAME
+  SALE
+  RETURN
+  ADJUSTMENT
+}
+
+enum LedgerEntryType {
+  PURCHASE
+  SALE
+  RETURN
+  TRANSFER_IN
+  TRANSFER_OUT
+  ADJUSTMENT
+  OPNAME
+  VOID
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  SUBMITTED
+  CONFIRMED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum ReceivingStatus {
+  PENDING
+  PARTIAL
+  COMPLETED
+  REJECTED
+}
+
+enum OpnameStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum AlertStatus {
+  ACTIVE
+  ACKNOWLEDGED
+  RESOLVED
+  DISMISSED
+}
+
+enum ValuationMethod {
+  FIFO
+  LIFO
+  WEIGHTED_AVERAGE
+  STANDARD_COST
+}
+
+enum TransferStatus {
+  PENDING
+  IN_TRANSIT
+  COMPLETED
+  CANCELLED
+}
+
+enum BatchTrackingType {
+  BATCH
+  SERIAL
+  EXPIRATION_DATE
+  MANUFACTURING_DATE
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+model Tenant {
+  id        String     @id @default(uuid())
+  code      String     @unique
+  name      String
+  isActive  Boolean    @default(true)
+  outlets   Outlet[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  deletedAt DateTime?
+
+  @@map("tenants")
+}
+
+model Role {
+  id          String           @id @default(uuid())
+  name        String           @unique
+  description String?
+  users       User[]
+  permissions RolePermission[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  deletedAt   DateTime?
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid())
+  action      String
+  subject     String
+  description String?
+  roles       RolePermission[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  deletedAt   DateTime?
+
+  @@unique([action, subject])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model Outlet {
+  id             String          @id @default(uuid())
+  tenantId       String?
+  code           String          @unique
+  name           String
+  address        String?
+  phone          String?
+  isActive       Boolean         @default(true)
+  tenant         Tenant?         @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  users          User[]
+  inventories    Inventory[]
+  transactions   Transaction[]
+  stockMovements StockMovement[]
+  purchaseOrders PurchaseOrder[] @relation("PurchaseOrders")
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  deletedAt      DateTime?
+
+  @@index([tenantId])
+  @@index([isActive, deletedAt])
+  @@map("outlets")
+}
+
+model User {
+  id                String        @id @default(uuid())
+  name              String
+  email             String        @unique
+  passwordHash      String
+  status            UserStatus    @default(ACTIVE)
+  emailVerifiedAt   DateTime?
+  roleId            String
+  outletId          String?
+  refreshTokenHash  String?
+  resetTokenHash    String?
+  resetTokenExpires DateTime?
+  role              Role          @relation(fields: [roleId], references: [id])
+  outlet            Outlet?       @relation(fields: [outletId], references: [id])
+  transactions      Transaction[] @relation("CashierTransactions")
+  auditLogs         AuditLog[]
+  sessions          AuthSession[]
+  loginHistories    LoginHistory[]
+  emailTokens       EmailVerificationToken[]
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  deletedAt         DateTime?
+
+  @@index([outletId])
+  @@index([status, deletedAt])
+  @@map("users")
+}
+
+model AuthSession {
+  id               String    @id @default(uuid())
+  userId           String
+  tokenFamily      String    @unique
+  refreshTokenHash String
+  currentJti       String    @unique
+  deviceId         String?
+  deviceName       String?
+  ipAddress        String?
+  userAgent        String?
+  expiresAt        DateTime
+  lastUsedAt       DateTime  @default(now())
+  revokedAt        DateTime?
+  revokedReason    String?
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+model TokenBlacklist {
+  id        String   @id @default(uuid())
+  jti       String   @unique
+  userId    String?
+  sessionId String?
+  reason    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+  @@map("token_blacklist")
+}
+
+model LoginHistory {
+  id          String   @id @default(uuid())
+  userId      String?
+  email       String
+  success     Boolean
+  failureCode String?
+  ipAddress   String?
+  userAgent   String?
+  deviceName  String?
+  createdAt   DateTime @default(now())
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([email, createdAt])
+  @@index([userId, createdAt])
+  @@map("login_history")
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String
+  expiresAt DateTime
+  usedAt    DateTime?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("email_verification_tokens")
+}
+
+model Category {
+  id        String    @id @default(uuid())
+  tenantId  String?
+  name      String    @unique
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([tenantId, deletedAt])
+  @@map("categories")
+}
+
+model Supplier {
+  id            String          @id @default(uuid())
+  tenantId      String?
+  name          String
+  email         String?
+  phone         String?
+  address       String?
+  products      Product[]
+  purchaseOrders PurchaseOrder[]
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  deletedAt     DateTime?
+
+  @@index([tenantId, deletedAt])
+  @@map("suppliers")
+}
+
+model Customer {
+  id           String        @id @default(uuid())
+  tenantId     String?
+  name         String
+  email        String?
+  phone        String?
+  address      String?
+  loyaltyPoint Int           @default(0)
+  transactions Transaction[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  deletedAt    DateTime?
+
+  @@index([tenantId, phone])
+  @@index([tenantId, deletedAt])
+  @@map("customers")
+}
+
+model Unit {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  symbol    String
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@map("units")
+}
+
+model Tax {
+  id        String    @id @default(uuid())
+  name      String
+  rate      Decimal   @db.Decimal(5, 2)
+  isActive  Boolean   @default(true)
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@map("taxes")
+}
+
+model Discount {
+  id          String    @id @default(uuid())
+  tenantId    String?
+  name        String
+  code        String?   @unique
+  percentage  Decimal?  @db.Decimal(5, 2)
+  amount      Decimal?  @db.Decimal(14, 2)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  @@index([tenantId, isActive, startsAt, endsAt])
+  @@map("discounts")
+}
+
+model Product {
+  id             String            @id @default(uuid())
+  tenantId       String?
+  sku            String            @unique
+  barcode        String?           @unique
+  name           String
+  description    String?
+  imageUrl       String?
+  costPrice      Decimal           @db.Decimal(14, 2)
+  sellingPrice   Decimal           @db.Decimal(14, 2)
+  minimumStock   Int               @default(0)
+  isActive       Boolean           @default(true)
+  categoryId     String
+  supplierId     String?
+  unitId         String
+  taxId          String?
+  category       Category          @relation(fields: [categoryId], references: [id])
+  supplier       Supplier?         @relation(fields: [supplierId], references: [id])
+  unit           Unit              @relation(fields: [unitId], references: [id])
+  tax            Tax?              @relation(fields: [taxId], references: [id])
+  inventories    Inventory[]
+  items          TransactionItem[]
+  stockMovements StockMovement[]
+  ledgerEntries  InventoryLedger[]
+  unitConversions UnitConversion[] @relation("UnitConversions")
+  batches        Batch[]           @relation("Batches")
+  lowStockAlerts LowStockAlert[]   @relation("LowStockAlerts")
+  poItems        PurchaseOrderItem[] @relation("POItems")
+  grItems        GoodsReceivingItem[] @relation("GRItems")
+  adjustmentItems InventoryAdjustmentItem[] @relation("AdjustmentItems")
+  opnameItems    StockOpnameItem[] @relation("OpnameItems")
+  transferItems  InventoryTransferItem[] @relation("TransferItems")
+  valuationItems InventoryValuationItem[] @relation("ValuationItems")
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  deletedAt      DateTime?
+
+  @@index([name])
+  @@index([tenantId, isActive, deletedAt])
+  @@index([categoryId, isActive])
+  @@index([sku, barcode])
+  @@map("products")
+}
+
+model Inventory {
+  id        String   @id @default(uuid())
+  tenantId  String?
+  productId String
+  outletId  String
+  quantity  Int      @default(0)
+  reserved  Int      @default(0)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  outlet    Outlet   @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  ledger    InventoryLedger[]
+  alerts    LowStockAlert[]
+  updatedAt DateTime @updatedAt
+
+  @@unique([productId, outletId])
+  @@index([tenantId, outletId])
+  @@index([outletId, quantity])
+  @@map("inventories")
+}
+
+model Transaction {
+  id             String              @id @default(uuid())
+  tenantId       String?
+  idempotencyKey String?
+  invoiceNumber  String              @unique
+  businessDate   DateTime            @default(now())
+  status         TransactionStatus   @default(COMPLETED)
+  subtotal       Decimal             @db.Decimal(14, 2)
+  discountAmount Decimal             @default(0) @db.Decimal(14, 2)
+  taxAmount      Decimal             @default(0) @db.Decimal(14, 2)
+  grandTotal     Decimal             @db.Decimal(14, 2)
+  paidAmount     Decimal             @default(0) @db.Decimal(14, 2)
+  changeAmount   Decimal             @default(0) @db.Decimal(14, 2)
+  notes          String?
+  cashierId      String
+  customerId     String?
+  outletId       String
+  cashier        User                @relation("CashierTransactions", fields: [cashierId], references: [id])
+  customer       Customer?           @relation(fields: [customerId], references: [id])
+  outlet         Outlet              @relation(fields: [outletId], references: [id])
+  items          TransactionItem[]
+  payments       Payment[]
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  deletedAt      DateTime?
+
+  @@index([createdAt])
+  @@index([tenantId, outletId, createdAt])
+  @@index([outletId, status, createdAt])
+  @@index([cashierId, createdAt])
+  @@unique([tenantId, idempotencyKey])
+  @@map("transactions")
+}
+
+model TransactionItem {
+  id              String      @id @default(uuid())
+  tenantId        String?
+  transactionId   String
+  productId       String
+  quantity        Int
+  price           Decimal     @db.Decimal(14, 2)
+  discountAmount  Decimal     @default(0) @db.Decimal(14, 2)
+  taxAmount       Decimal     @default(0) @db.Decimal(14, 2)
+  total           Decimal     @db.Decimal(14, 2)
+  transaction     Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  product         Product     @relation(fields: [productId], references: [id])
+
+  @@index([productId])
+  @@index([transactionId])
+  @@map("transaction_items")
+}
+
+model Payment {
+  id            String        @id @default(uuid())
+  tenantId      String?
+  transactionId String
+  method        PaymentMethod
+  status        PaymentStatus @default(PAID)
+  amount        Decimal       @db.Decimal(14, 2)
+  reference     String?
+  transaction   Transaction   @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([tenantId, method, createdAt])
+  @@index([transactionId])
+  @@map("payments")
+}
+
+model StockMovement {
+  id           String            @id @default(uuid())
+  tenantId     String?
+  productId    String
+  outletId     String
+  type         StockMovementType
+  quantity     Int
+  reference    String?
+  notes        String?
+  product      Product           @relation(fields: [productId], references: [id])
+  outlet       Outlet            @relation(fields: [outletId], references: [id])
+  createdAt    DateTime          @default(now())
+
+  @@index([createdAt])
+  @@index([tenantId, outletId, createdAt])
+  @@index([productId, outletId, createdAt])
+  @@map("stock_movements")
+}
+
+model InventoryLedger {
+  id             String          @id @default(uuid())
+  tenantId       String?
+  inventoryId    String
+  productId      String
+  outletId       String
+  type           LedgerEntryType
+  quantityDelta  Int
+  quantityBefore Int
+  quantityAfter  Int
+  unitCost       Decimal?        @db.Decimal(14, 2)
+  referenceType  String?
+  referenceId    String?
+  notes          String?
+  inventory      Inventory       @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  product        Product         @relation(fields: [productId], references: [id])
+  createdAt      DateTime        @default(now())
+
+  @@index([tenantId, outletId, createdAt])
+  @@index([productId, outletId, createdAt])
+  @@index([referenceType, referenceId])
+  @@map("inventory_ledger")
+}
+
+model DailySalesSummary {
+  id               String   @id @default(uuid())
+  tenantId         String?
+  outletId         String
+  businessDate     DateTime
+  grossSales       Decimal  @default(0) @db.Decimal(14, 2)
+  discountAmount   Decimal  @default(0) @db.Decimal(14, 2)
+  taxAmount        Decimal  @default(0) @db.Decimal(14, 2)
+  netSales         Decimal  @default(0) @db.Decimal(14, 2)
+  transactionCount Int      @default(0)
+  itemCount        Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([tenantId, outletId, businessDate])
+  @@index([businessDate])
+  @@map("daily_sales_summaries")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  tenantId  String?
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  ipAddress String?
+  userAgent String?
+  user      User?    @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([tenantId, entity, createdAt])
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
+
+// Inventory Management Models
+
+model UnitConversion {
+  id             String   @id @default(uuid())
+  tenantId       String?
+  productId      String
+  fromUnitId     String
+  toUnitId       String
+  conversionRate Decimal  @db.Decimal(10, 4)
+  isActive       Boolean  @default(true)
+  product        Product  @relation("UnitConversions", fields: [productId], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([productId, fromUnitId, toUnitId])
+  @@index([tenantId])
+  @@map("unit_conversions")
+}
+
+model Batch {
+  id                  String   @id @default(uuid())
+  tenantId            String?
+  productId           String
+  batchNumber         String
+  trackingType        BatchTrackingType
+  serialNumbers       String[]  @default([])
+  expirationDate      DateTime?
+  manufacturingDate   DateTime?
+  quantity            Int
+  receivedDate        DateTime
+  supplier            String?
+  product             Product  @relation("Batches", fields: [productId], references: [id], onDelete: Cascade)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  deletedAt           DateTime?
+
+  @@unique([productId, batchNumber, tenantId])
+  @@index([tenantId, expirationDate])
+  @@index([productId, receivedDate])
+  @@map("batches")
+}
+
+model LowStockAlert {
+  id          String      @id @default(uuid())
+  tenantId    String?
+  inventoryId String
+  productId   String
+  outletId    String
+  alertType   String      @default("LOW_STOCK")
+  threshold   Int
+  currentQty  Int
+  status      AlertStatus @default(ACTIVE)
+  notes       String?
+  inventory   Inventory   @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  product     Product     @relation("LowStockAlerts", fields: [productId], references: [id])
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([tenantId, status, createdAt])
+  @@index([outletId, status])
+  @@map("low_stock_alerts")
+}
+
+model PurchaseOrder {
+  id                String                  @id @default(uuid())
+  tenantId          String?
+  poNumber          String                  @unique
+  status            PurchaseOrderStatus     @default(DRAFT)
+  supplierId        String
+  outletId          String
+  estimatedDueDate  DateTime
+  receivedDate      DateTime?
+  totalAmount       Decimal                 @db.Decimal(14, 2)
+  notes             String?
+  supplier          Supplier                @relation(fields: [supplierId], references: [id])
+  outlet            Outlet                  @relation("PurchaseOrders", fields: [outletId], references: [id])
+  items             PurchaseOrderItem[]
+  receivings        GoodsReceiving[]
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  deletedAt         DateTime?
+
+  @@index([tenantId, status, createdAt])
+  @@index([supplierId, status])
+  @@index([outletId, status])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id             String         @id @default(uuid())
+  tenantId       String?
+  poId           String
+  productId      String
+  quantity       Int
+  unitPrice      Decimal        @db.Decimal(14, 2)
+  amount         Decimal        @db.Decimal(14, 2)
+  receivedQty    Int            @default(0)
+  notes          String?
+  po             PurchaseOrder  @relation(fields: [poId], references: [id], onDelete: Cascade)
+  product        Product        @relation("POItems", fields: [productId], references: [id])
+  createdAt      DateTime       @default(now())
+
+  @@index([poId])
+  @@index([productId])
+  @@map("purchase_order_items")
+}
+
+model GoodsReceiving {
+  id              String                @id @default(uuid())
+  tenantId        String?
+  grNumber        String                @unique
+  poId            String
+  status          ReceivingStatus       @default(PENDING)
+  outletId        String
+  receivedDate    DateTime
+  approvedBy      String?
+  notes           String?
+  po              PurchaseOrder         @relation(fields: [poId], references: [id], onDelete: Cascade)
+  items           GoodsReceivingItem[]
+  adjustments     InventoryAdjustment[]
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([tenantId, status, createdAt])
+  @@index([poId, status])
+  @@index([outletId, receivedDate])
+  @@map("goods_receiving")
+}
+
+model GoodsReceivingItem {
+  id            String          @id @default(uuid())
+  tenantId      String?
+  grId          String
+  productId     String
+  quantity      Int
+  acceptedQty   Int
+  rejectedQty   Int             @default(0)
+  batchNumber   String?
+  expirationDate DateTime?
+  unitCost      Decimal         @db.Decimal(14, 2)
+  gr            GoodsReceiving  @relation(fields: [grId], references: [id], onDelete: Cascade)
+  product       Product         @relation("GRItems", fields: [productId], references: [id])
+  createdAt     DateTime        @default(now())
+
+  @@index([grId])
+  @@index([productId])
+  @@map("goods_receiving_items")
+}
+
+model InventoryAdjustment {
+  id                  String          @id @default(uuid())
+  tenantId            String?
+  adjNumber           String          @unique
+  adjustmentDate      DateTime
+  reason              String
+  type                String          @default("ADJUSTMENT")
+  grId                String?
+  outletId            String
+  approvedBy          String?
+  approvalDate        DateTime?
+  notes               String?
+  gr                  GoodsReceiving? @relation(fields: [grId], references: [id], onDelete: SetNull)
+  items               InventoryAdjustmentItem[]
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@index([tenantId, createdAt])
+  @@index([outletId, adjustmentDate])
+  @@map("inventory_adjustments")
+}
+
+model InventoryAdjustmentItem {
+  id             String                @id @default(uuid())
+  tenantId       String?
+  adjustmentId   String
+  productId      String
+  qtyBefore      Int
+  adjustmentQty  Int
+  qtyAfter       Int
+  reason         String?
+  adjustment     InventoryAdjustment   @relation(fields: [adjustmentId], references: [id], onDelete: Cascade)
+  product        Product               @relation("AdjustmentItems", fields: [productId], references: [id])
+  createdAt      DateTime              @default(now())
+
+  @@index([adjustmentId])
+  @@map("inventory_adjustment_items")
+}
+
+model StockOpname {
+  id              String          @id @default(uuid())
+  tenantId        String?
+  opnameNumber    String          @unique
+  outletId        String
+  status          OpnameStatus    @default(OPEN)
+  scheduledDate   DateTime
+  startedDate     DateTime?
+  completedDate   DateTime?
+  createdBy       String
+  approvedBy      String?
+  notes           String?
+  items           StockOpnameItem[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([tenantId, status, createdAt])
+  @@index([outletId, scheduledDate])
+  @@map("stock_opnames")
+}
+
+model StockOpnameItem {
+  id              String        @id @default(uuid())
+  tenantId        String?
+  opnameId        String
+  productId       String
+  systemQty       Int
+  countedQty      Int           @default(0)
+  variance        Int           @default(0)
+  notes           String?
+  opname          StockOpname   @relation(fields: [opnameId], references: [id], onDelete: Cascade)
+  product         Product       @relation("OpnameItems", fields: [productId], references: [id])
+  createdAt       DateTime      @default(now())
+
+  @@unique([opnameId, productId])
+  @@index([opnameId])
+  @@map("stock_opname_items")
+}
+
+model InventoryTransferRequest {
+  id              String                      @id @default(uuid())
+  tenantId        String?
+  transferNumber  String                      @unique
+  fromOutletId    String
+  toOutletId      String
+  status          TransferStatus              @default(PENDING)
+  requestDate     DateTime
+  approvedDate    DateTime?
+  sentDate        DateTime?
+  receivedDate    DateTime?
+  approvedBy      String?
+  notes           String?
+  items           InventoryTransferItem[]
+  createdAt       DateTime                    @default(now())
+  updatedAt       DateTime                    @updatedAt
+
+  @@index([tenantId, status, createdAt])
+  @@index([fromOutletId, status])
+  @@index([toOutletId, status])
+  @@map("inventory_transfer_requests")
+}
+
+model InventoryTransferItem {
+  id              String                      @id @default(uuid())
+  tenantId        String?
+  transferId      String
+  productId       String
+  requestedQty    Int
+  sentQty         Int                         @default(0)
+  receivedQty     Int                         @default(0)
+  product         Product                     @relation("TransferItems", fields: [productId], references: [id])
+  transfer        InventoryTransferRequest    @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  createdAt       DateTime                    @default(now())
+
+  @@index([transferId])
+  @@map("inventory_transfer_items")
+}
+
+model InventoryValuation {
+  id                  String              @id @default(uuid())
+  tenantId            String?
+  outletId            String
+  valuationDate       DateTime
+  valuationMethod     ValuationMethod     @default(FIFO)
+  totalValue          Decimal             @db.Decimal(16, 2)
+  totalCostOfGoods    Decimal             @db.Decimal(16, 2)
+  items               InventoryValuationItem[]
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  @@unique([tenantId, outletId, valuationDate])
+  @@index([outletId, valuationDate])
+  @@map("inventory_valuations")
+}
+
+model InventoryValuationItem {
+  id              String              @id @default(uuid())
+  tenantId        String?
+  valuationId     String
+  productId       String
+  quantity        Int
+  unitCost        Decimal             @db.Decimal(14, 2)
+  totalCost       Decimal             @db.Decimal(16, 2)
+  valuation       InventoryValuation  @relation(fields: [valuationId], references: [id], onDelete: Cascade)
+  product         Product             @relation("ValuationItems", fields: [productId], references: [id])
+  createdAt       DateTime            @default(now())
+
+  @@index([valuationId])
+  @@map("inventory_valuation_items")
+}
