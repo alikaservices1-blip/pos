@@ -20,7 +20,7 @@ export const menuItems = [
     to: "/pos",
     label: "POS",
     icon: CreditCard,
-    permission: "manage:transactions"
+    permission: "manage:pos"
   },
   {
     to: "/products",

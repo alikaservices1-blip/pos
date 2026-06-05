@@ -1,6 +1,7 @@
 import { StockMovementType, type Prisma } from "@prisma/client";
 import { ProductRepository } from "../../infrastructure/repositories/product.repository.js";
 import { getPagination, paginated } from "../../interfaces/http/utils/query.js";
+import { AppError } from "../../shared/errors.js";
 import { prisma } from "../../shared/prisma.js";
 import { emitRealtime } from "../../shared/socket.js";
 
@@ -43,10 +44,24 @@ export class ProductService {
     const { initialStock = 0, ...productData } = data;
     const stock = Number(initialStock);
 
-    if (!stock || stock <= 0 || !options.outletId) {
+    if (!stock || stock <= 0) {
       const product = await productRepository.create(productData);
       emitRealtime("product:changed", { action: "created", productId: product.id });
       return product;
+    }
+
+    const outletId =
+      options.outletId ??
+      (
+        await prisma.outlet.findFirst({
+          where: { isActive: true, deletedAt: null },
+          orderBy: { createdAt: "asc" },
+          select: { id: true }
+        })
+      )?.id;
+
+    if (!outletId) {
+      throw new AppError(422, "Stok awal membutuhkan outlet aktif", "OUTLET_REQUIRED");
     }
 
     const product = await prisma.$transaction(async (tx) => {
@@ -55,13 +70,13 @@ export class ProductService {
         include: { category: true, unit: true, tax: true, inventories: true }
       });
       const inventory = await tx.inventory.create({
-        data: { productId: product.id, outletId: options.outletId!, quantity: stock }
+        data: { productId: product.id, outletId, quantity: stock }
       });
 
       await tx.stockMovement.create({
         data: {
           productId: product.id,
-          outletId: options.outletId!,
+          outletId,
           type: StockMovementType.IN,
           quantity: stock,
           reference: "INITIAL_STOCK",
@@ -75,7 +90,7 @@ export class ProductService {
       });
     });
     emitRealtime("product:changed", { action: "created", productId: product.id });
-    emitRealtime("stock:movement", { action: "initial-stock", productId: product.id, outletId: options.outletId });
+    emitRealtime("stock:movement", { action: "initial-stock", productId: product.id, outletId });
     return product;
   }
 

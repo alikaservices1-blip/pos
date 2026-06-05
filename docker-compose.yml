@@ -27,7 +27,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 4000
-      DATABASE_URL: postgresql://posuser:pospassword@postgres:5432/posdb?schema=public
+      DATABASE_URL: ${DATABASE_URL}
       JWT_SECRET: change-this-access-secret
       JWT_REFRESH_SECRET: change-this-refresh-secret
       JWT_EXPIRES_IN: 15m

@@ -1815,6 +1815,7 @@ const subjectLabels: Record<string, string> = {
   products: "Produk",
   inventory: "Inventory",
   transactions: "Transaksi",
+  pos: "POS",
   reports: "Laporan",
   settings: "Pengaturan",
   outlets: "Outlet"

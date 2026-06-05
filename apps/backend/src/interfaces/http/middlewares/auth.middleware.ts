@@ -48,11 +48,15 @@ export const authenticate = async (req: Request, _res: Response, next: NextFunct
   }
 };
 
-export const authorize = (action: string, subject: string) => (req: Request, _res: Response, next: NextFunction) => {
+export const authorize = (action: string, subject: string | string[]) => (req: Request, _res: Response, next: NextFunction) => {
   const permissions = req.user?.role.permissions ?? [];
+  const subjects = Array.isArray(subject) ? subject : [subject];
   const allowed = permissions.some((item) => {
     const permission = item.permission;
-    return (permission.action === "manage" && permission.subject === "all") || (permission.action === action && permission.subject === subject);
+    return (
+      (permission.action === "manage" && permission.subject === "all") ||
+      (permission.action === action && subjects.includes(permission.subject))
+    );
   });
   if (!allowed) return next(new AppError(403, "Akses ditolak", "FORBIDDEN"));
   next();

@@ -3,7 +3,6 @@
 **Version**: 1.0.0  
 **Scope**: Real-world Accurate POS-like Cashier Engine  
 **Status**: Architecture & Design Phase
-docker compose down && docker compose build --no-cache && docker compose up -d
 ---
 
 ## Table of Contents

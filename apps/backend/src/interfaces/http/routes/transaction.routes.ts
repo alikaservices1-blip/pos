@@ -10,6 +10,6 @@ const controller = new TransactionController();
 
 router.use(authenticate);
 router.get("/", authorize("manage", "transactions"), controller.list);
-router.post("/checkout", authorize("manage", "transactions"), validate(checkoutSchema), audit("checkout", "transaction"), controller.checkout);
+router.post("/checkout", authorize("manage", ["transactions", "pos"]), validate(checkoutSchema), audit("checkout", "transaction"), controller.checkout);
 
 export default router;

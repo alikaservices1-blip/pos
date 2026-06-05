@@ -9,10 +9,12 @@ const permissions = [
   ["manage", "products"],
   ["manage", "inventory"],
   ["manage", "transactions"],
+  ["manage", "pos"],
   ["read", "reports"],
   ["manage", "settings"],
   ["manage", "outlets"]
 ] as const;
+
 
 async function main() {
   const [mainOutlet, secondOutlet] = await Promise.all([
@@ -40,7 +42,12 @@ async function main() {
 
   const admin = await prisma.role.upsert({
     where: { name: "Admin" },
-    update: {},
+    update: {
+      permissions: {
+        deleteMany: {},
+        create: createdPermissions.map((p) => ({ permissionId: p.id }))
+      }
+    },
     create: {
       name: "Admin",
       description: "Full system access",
@@ -50,13 +57,20 @@ async function main() {
 
   const supervisor = await prisma.role.upsert({
     where: { name: "Supervisor" },
-    update: {},
+    update: {
+      permissions: {
+        deleteMany: {},
+        create: createdPermissions
+          .filter((p) => ["dashboard", "products", "inventory", "transactions", "reports", "pos"].includes(p.subject))
+          .map((p) => ({ permissionId: p.id }))
+      }
+    },
     create: {
       name: "Supervisor",
       description: "Operational supervisor",
       permissions: {
         create: createdPermissions
-          .filter((p) => ["dashboard", "products", "inventory", "transactions", "reports"].includes(p.subject))
+          .filter((p) => ["dashboard", "products", "inventory", "transactions", "reports", "pos"].includes(p.subject))
           .map((p) => ({ permissionId: p.id }))
       }
     }
@@ -64,13 +78,20 @@ async function main() {
 
   const cashier = await prisma.role.upsert({
     where: { name: "Kasir" },
-    update: {},
+    update: {
+      permissions: {
+        deleteMany: {},
+        create: createdPermissions
+          .filter((p) => ["dashboard", "transactions", "pos"].includes(p.subject))
+          .map((p) => ({ permissionId: p.id }))
+      }
+    },
     create: {
       name: "Kasir",
       description: "Cashier terminal access",
       permissions: {
         create: createdPermissions
-          .filter((p) => ["dashboard", "transactions"].includes(p.subject))
+          .filter((p) => ["dashboard", "transactions", "pos"].includes(p.subject))
           .map((p) => ({ permissionId: p.id }))
       }
     }
